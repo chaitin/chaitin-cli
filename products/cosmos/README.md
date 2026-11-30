@@ -156,8 +156,8 @@ chaitin-cli --dry-run cosmos alarm update-ai-fields-content \
 
 ```bash
 chaitin-cli cosmos log search-log-list \
-  --time_range_start 1717200000000 \
-  --time_range_end 1717286400000 \
+  --time_range_start 1717200000 \
+  --time_range_end 1717286400 \
   --keyword nginx,error \
   --count 20 \
   --offset 0
@@ -167,12 +167,14 @@ chaitin-cli cosmos log search-log-list \
 
 ```bash
 chaitin-cli cosmos log get-security-log-list \
-  --time_range_start 1717200000000 \
-  --time_range_end 1717286400000 \
+  --time_range_start 1717200000 \
+  --time_range_end 1717286400 \
   --fields description,src_ip,event_category \
   --count 20 \
   --offset 0
 ```
+
+注意时间戳单位：`LogService` 的 `time_range_start` / `time_range_end` 为**秒级**（10 位）；`NonstandardLogApiService` 的 `start_time` / `end_time` 为**毫秒级**（13 位）。
 
 预览新增 IP 情报请求。去掉根级 `--dry-run` 后会真实写入情报：
 

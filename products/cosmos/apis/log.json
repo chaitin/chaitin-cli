@@ -1,7 +1,7 @@
 [
   {
     "name": "LogService.SearchLogList",
-    "comment": "获取日志列表（安全日志检索；time_range_start/time_range_end 使用毫秒时间戳）",
+    "comment": "获取日志列表（安全日志检索；time_range_start/time_range_end 使用秒级时间戳）",
     "args": {
       "count": {
         "type": "integer",
@@ -16,12 +16,12 @@
       "time_range_start": {
         "type": "integer",
         "optional": false,
-        "comment": "开始时间（毫秒时间戳）"
+        "comment": "开始时间（秒级时间戳）"
       },
       "time_range_end": {
         "type": "integer",
         "optional": false,
-        "comment": "结束时间（毫秒时间戳）"
+        "comment": "结束时间（秒级时间戳）"
       },
       "keyword": {
         "type": "string",
@@ -69,7 +69,7 @@
   },
   {
     "name": "LogService.GetSecurityLogList",
-    "comment": "获取日志列表（安全日志检索；支持 fields 指定返回字段；time_range_start/time_range_end 使用毫秒时间戳）",
+    "comment": "获取日志列表（安全日志检索；支持 fields 指定返回字段；time_range_start/time_range_end 使用秒级时间戳）",
     "args": {
       "count": {
         "type": "integer",
@@ -84,12 +84,12 @@
       "time_range_start": {
         "type": "integer",
         "optional": false,
-        "comment": "开始时间（毫秒时间戳）"
+        "comment": "开始时间（秒级时间戳）"
       },
       "time_range_end": {
         "type": "integer",
         "optional": false,
-        "comment": "结束时间（毫秒时间戳）"
+        "comment": "结束时间（秒级时间戳）"
       },
       "keyword": {
         "type": "string",
@@ -156,7 +156,7 @@
   },
   {
     "name": "LogService.SearchAggregationStatistics",
-    "comment": "获取日志聚合统计（time_range_start/time_range_end 使用毫秒时间戳）",
+    "comment": "获取日志聚合统计（time_range_start/time_range_end 使用秒级时间戳）",
     "args": {
       "count": {
         "type": "integer",
@@ -166,12 +166,12 @@
       "time_range_start": {
         "type": "integer",
         "optional": false,
-        "comment": "开始时间（毫秒时间戳）"
+        "comment": "开始时间（秒级时间戳）"
       },
       "time_range_end": {
         "type": "integer",
         "optional": false,
-        "comment": "结束时间（毫秒时间戳）"
+        "comment": "结束时间（秒级时间戳）"
       },
       "keyword": {
         "type": "string",
@@ -230,17 +230,17 @@
   },
   {
     "name": "LogService.SearchLogListTotal",
-    "comment": "获取日志列表总数（time_range_start/time_range_end 使用毫秒时间戳）",
+    "comment": "获取日志列表总数（time_range_start/time_range_end 使用秒级时间戳）",
     "args": {
       "time_range_start": {
         "type": "integer",
         "optional": false,
-        "comment": "开始时间（毫秒时间戳）"
+        "comment": "开始时间（秒级时间戳）"
       },
       "time_range_end": {
         "type": "integer",
         "optional": false,
-        "comment": "结束时间（毫秒时间戳）"
+        "comment": "结束时间（秒级时间戳）"
       },
       "keyword": {
         "type": "string",

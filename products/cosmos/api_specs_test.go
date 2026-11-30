@@ -751,8 +751,8 @@ func TestGetSecurityLogListFieldsDryRun(t *testing.T) {
 	cmd.SetOut(&out)
 	cmd.SetArgs([]string{
 		"log", "get-security-log-list",
-		"--time_range_start", "1717200000000",
-		"--time_range_end", "1717286400000",
+		"--time_range_start", "1717200000",
+		"--time_range_end", "1717286400",
 		"--fields", "description,src_ip,description",
 		"--count", "20",
 		"--offset", "0",
