@@ -652,11 +652,12 @@ func TestIntelligenceJSONStructure(t *testing.T) {
 }
 
 func TestLogJSONStructure(t *testing.T) {
-	ops := loadAPIOperations(t, "log.json", 5)
+	ops := loadAPIOperations(t, "log.json", 6)
 	byName := mapByName(ops)
 
 	for _, name := range []string{
 		"LogService.SearchLogList",
+		"LogService.GetSecurityLogList",
 		"LogService.SearchLogInfo",
 		"LogService.SearchAggregationStatistics",
 		"LogService.SearchLogListTotal",
@@ -673,6 +674,20 @@ func TestLogJSONStructure(t *testing.T) {
 		assertRequired(t, op, "time_range_end")
 		assertArray(t, op, "keyword")
 		assertArray(t, op, "attack_chain_phase")
+		assertQueryType(t, op, "filter", "JSON")
+		assertQueryType(t, op, "advanced_query", "JSON")
+		assertQueryType(t, op, "condition_query", "JSON")
+		assertQueryType(t, op, "organization", "UintQuery")
+	})
+
+	t.Run("GetSecurityLogList", func(t *testing.T) {
+		op := byName["LogService.GetSecurityLogList"]
+		assertRequired(t, op, "time_range_start")
+		assertRequired(t, op, "time_range_end")
+		assertArray(t, op, "keyword")
+		assertArray(t, op, "attack_chain_phase")
+		assertArray(t, op, "fields")
+		assertOptional(t, op, "fields")
 		assertQueryType(t, op, "filter", "JSON")
 		assertQueryType(t, op, "advanced_query", "JSON")
 		assertQueryType(t, op, "condition_query", "JSON")
@@ -715,6 +730,64 @@ func TestLogJSONStructure(t *testing.T) {
 	})
 
 	assertOperationsRegistered(t, ops)
+}
+
+func TestGetSecurityLogListFieldsDryRun(t *testing.T) {
+	oldServerURL := serverURL
+	oldAPIToken := apiToken
+	oldDryRun := dryRun
+	t.Cleanup(func() {
+		serverURL = oldServerURL
+		apiToken = oldAPIToken
+		dryRun = oldDryRun
+	})
+
+	serverURL = "https://cosmos.example.com"
+	apiToken = "test-token"
+	dryRun = true
+
+	cmd := NewCommand()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{
+		"log", "get-security-log-list",
+		"--time_range_start", "1717200000",
+		"--time_range_end", "1717286400",
+		"--fields", "description,src_ip,description",
+		"--count", "20",
+		"--offset", "0",
+		"--raw",
+	})
+
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("execute get-security-log-list: %v", err)
+	}
+
+	var summary dryRunRequestSummary
+	if err := json.Unmarshal(out.Bytes(), &summary); err != nil {
+		t.Fatalf("unmarshal dry-run output: %v\n%s", err, out.String())
+	}
+	if summary.Body.Method != "LogService.GetSecurityLogList" {
+		t.Fatalf("method = %q, want LogService.GetSecurityLogList", summary.Body.Method)
+	}
+
+	params, ok := summary.Body.Params.(map[string]interface{})
+	if !ok {
+		t.Fatalf("params type = %T, want map[string]interface{}", summary.Body.Params)
+	}
+	fields, ok := params["fields"].([]interface{})
+	if !ok {
+		t.Fatalf("fields type = %T, want []interface{}", params["fields"])
+	}
+	want := []string{"description", "src_ip", "description"}
+	if len(fields) != len(want) {
+		t.Fatalf("fields = %#v, want %#v", fields, want)
+	}
+	for i, v := range want {
+		if fields[i] != v {
+			t.Fatalf("fields[%d] = %#v, want %q", i, fields[i], v)
+		}
+	}
 }
 
 func TestAgentJSONSearchDeviceListStructure(t *testing.T) {
