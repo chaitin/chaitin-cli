@@ -2,8 +2,17 @@ package stats
 
 import (
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
 	"reflect"
+	"strings"
+	"sync"
 	"testing"
+
+	"github.com/chaitin/chaitin-cli/products/safeline/cmd"
 )
 
 func TestNormalizeDimensionsDefaults(t *testing.T) {
@@ -11,7 +20,7 @@ func TestNormalizeDimensionsDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("normalizeDimensions(nil): %v", err)
 	}
-	want := []string{"host", "src_ip"}
+	want := []string{"src_ip", "host"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("default dimensions = %v, want %v", got, want)
 	}
@@ -165,5 +174,124 @@ func TestToInt(t *testing.T) {
 	}
 	if _, ok := toInt("not-a-number"); ok {
 		t.Fatal("toInt should reject non-numeric strings")
+	}
+}
+
+func withClientGlobals(t *testing.T, baseURL string) func() {
+	t.Helper()
+
+	oldURL, oldKey, oldOutput, oldInsecure := cmd.URL, cmd.APIKey, cmd.Output, cmd.Insecure
+	cmd.URL, cmd.APIKey, cmd.Output, cmd.Insecure = baseURL, "test-key", "", false
+	return func() {
+		cmd.URL, cmd.APIKey, cmd.Output, cmd.Insecure = oldURL, oldKey, oldOutput, oldInsecure
+	}
+}
+
+func newTestOverviewServer(t *testing.T, payload string) (*httptest.Server, func() url.Values) {
+	t.Helper()
+
+	var mu sync.Mutex
+	var got url.Values
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		got = r.URL.Query()
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(payload))
+	}))
+	return srv, func() url.Values {
+		mu.Lock()
+		defer mu.Unlock()
+		return got
+	}
+}
+
+func captureStdout(t *testing.T, fn func() error) string {
+	t.Helper()
+
+	old := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("os.Pipe: %v", err)
+	}
+	os.Stdout = w
+	defer func() { os.Stdout = old }()
+
+	done := make(chan string, 1)
+	go func() {
+		b, _ := io.ReadAll(r)
+		done <- string(b)
+	}()
+
+	runErr := fn()
+	if err := w.Close(); err != nil {
+		t.Fatalf("close pipe: %v", err)
+	}
+	out := <-done
+	if runErr != nil {
+		t.Fatalf("execute command: %v", runErr)
+	}
+	return out
+}
+
+func TestOverviewCommandDefaultOrderAndTimeline(t *testing.T) {
+	payload := `{"err":null,"data":{` +
+		`"host":[["http://test",5]],` +
+		`"src_ip":[["1.2.3.4",5]],` +
+		`"attack_type":[[null,7]],` +
+		`"risk_level":[[3,5]],` +
+		`"request_number":[[1796090400,9]],` +
+		`"total":{"request":5,"attack":5,"deny":5}}}`
+	srv, query := newTestOverviewServer(t, payload)
+	defer srv.Close()
+	defer withClientGlobals(t, srv.URL)()
+
+	c := newOverviewCmd()
+	c.SetArgs([]string{"--timeline", "Deny"})
+	out := captureStdout(t, func() error { return c.Execute() })
+
+	q := query()
+	if got := q.Get("request_number"); got != "deny" {
+		t.Fatalf("request_number = %q, want deny", got)
+	}
+	for _, dim := range []string{"src_ip", "host"} {
+		if got := q.Get(dim); got != "attack" {
+			t.Fatalf("%s = %q, want attack", dim, got)
+		}
+	}
+
+	srcIdx := strings.Index(out, "Top Source IPs:")
+	hostIdx := strings.Index(out, "Top Hosts:")
+	if srcIdx < 0 || hostIdx < 0 || srcIdx > hostIdx {
+		t.Fatalf("default table order should be src_ip before host, got:\n%s", out)
+	}
+	if !strings.Contains(out, "Hourly Denies:") {
+		t.Fatalf("timeline title missing, got:\n%s", out)
+	}
+}
+
+func TestOverviewCommandUnknownAttackType(t *testing.T) {
+	payload := `{"err":null,"data":{` +
+		`"attack_type":[[0,3],[null,7],["oops",2]],` +
+		`"total":{"request":12,"attack":12,"deny":12}}}`
+	srv, query := newTestOverviewServer(t, payload)
+	defer srv.Close()
+	defer withClientGlobals(t, srv.URL)()
+
+	c := newOverviewCmd()
+	c.SetArgs([]string{"--dimension", "attack_type"})
+	out := captureStdout(t, func() error { return c.Execute() })
+
+	if got := query().Get("attack_type"); got != "attack" {
+		t.Fatalf("attack_type = %q, want attack", got)
+	}
+	if !strings.Contains(out, "SQL Injection") {
+		t.Fatalf("numeric code 0 should map to SQL Injection, got:\n%s", out)
+	}
+	if strings.Count(out, "Unknown") != 2 {
+		t.Fatalf("null and non-numeric codes should map to Unknown, got:\n%s", out)
+	}
+	if strings.Contains(out, "oops") || strings.Contains(out, "<nil>") {
+		t.Fatalf("invalid code leaked into table, got:\n%s", out)
 	}
 }

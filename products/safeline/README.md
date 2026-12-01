@@ -62,7 +62,7 @@ safeline stats overview --duration d --dimension host,src_ip,attack_type,risk_le
 | 参数 | 取值 | 说明 |
 |------|------|------|
 | `--duration` | `h` / `d` | 24 小时 / 30 天窗口 |
-| `--dimension` | `host`、`src_ip`、`attack_type`、`risk_level` | 可重复或逗号分隔，默认 `host,src_ip` |
+| `--dimension` | `host`、`src_ip`、`attack_type`、`risk_level` | 可重复或逗号分隔，默认 `src_ip,host` |
 | `--timeline` | `request`、`attack`、`deny` | 按小时返回所选指标的序列 |
 
 攻击类型码值：0 SQL Injection、1 XSS、5 Backdoor、6 Deserialization、7 Code Execution、8 Code Injection、11 File Inclusion 等。

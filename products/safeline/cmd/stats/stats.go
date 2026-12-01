@@ -12,7 +12,8 @@ import (
 
 const overviewPath = "/api/OverviewAPI"
 
-var defaultOverviewDimensions = []string{"host", "src_ip"}
+// defaultOverviewDimensions keeps the historical table order: source IPs first, then hosts.
+var defaultOverviewDimensions = []string{"src_ip", "host"}
 
 var overviewDimensions = map[string]bool{
 	"host":        true,
@@ -130,7 +131,7 @@ Dimensions (--dimension, repeatable or comma-separated):
   src_ip       Top source IPs with attack counts
   attack_type  Attack type distribution
   risk_level   Risk level distribution
-  Default: host,src_ip
+  Default: src_ip,host
 
 Timeline (--timeline):
   request|attack|deny    Hourly series for the selected metric
@@ -158,6 +159,9 @@ Examples:
 			if err != nil {
 				return err
 			}
+
+			// Normalize once so the query and the rendered section title agree.
+			timeline = strings.ToLower(strings.TrimSpace(timeline))
 			query, err := buildOverviewQuery(duration, dims, timeline)
 			if err != nil {
 				return err
@@ -182,7 +186,7 @@ Examples:
 	}
 
 	c.Flags().StringVar(&duration, "duration", "h", "Statistics duration (h=24h, d=30d)")
-	c.Flags().StringSliceVar(&dimensions, "dimension", nil, "Dimensions to break down (host, src_ip, attack_type, risk_level; comma-separated or repeated; default host,src_ip)")
+	c.Flags().StringSliceVar(&dimensions, "dimension", nil, "Dimensions to break down (host, src_ip, attack_type, risk_level; comma-separated or repeated; default src_ip,host)")
 	c.Flags().StringVar(&timeline, "timeline", "", "Hourly timeline metric (request, attack, deny)")
 	c.RegisterFlagCompletionFunc("duration", func(c *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		return []string{"h", "d"}, cobra.ShellCompDirectiveNoFileComp
@@ -323,12 +327,15 @@ func printDimensionSection(dimension string, entries [][]interface{}) {
 			if len(entry) < 2 {
 				continue
 			}
-			code, _ := toInt(entry[0])
-			name := attackTypeNames[code]
-			if name == "" {
-				name = "Unknown"
+			code, ok := toInt(entry[0])
+			name, codeText := "Unknown", "-"
+			if ok {
+				codeText = fmt.Sprintf("%d", code)
+				if known := attackTypeNames[code]; known != "" {
+					name = known
+				}
 			}
-			rows = append(rows, []string{fmt.Sprintf("%d", i+1), name, fmt.Sprintf("%d", code), fmt.Sprintf("%v", entry[1])})
+			rows = append(rows, []string{fmt.Sprintf("%d", i+1), name, codeText, fmt.Sprintf("%v", entry[1])})
 		}
 		cmd.PrintTable([]string{"#", "Type", "Code", "Count"}, rows)
 	case "risk_level":
@@ -339,12 +346,15 @@ func printDimensionSection(dimension string, entries [][]interface{}) {
 			if len(entry) < 2 {
 				continue
 			}
-			code, _ := toInt(entry[0])
-			name := riskLevelNames[code]
-			if name == "" {
-				name = "Unknown"
+			code, ok := toInt(entry[0])
+			name, codeText := "Unknown", "-"
+			if ok {
+				codeText = fmt.Sprintf("%d", code)
+				if known := riskLevelNames[code]; known != "" {
+					name = known
+				}
 			}
-			rows = append(rows, []string{fmt.Sprintf("%d", i+1), name, fmt.Sprintf("%d", code), fmt.Sprintf("%v", entry[1])})
+			rows = append(rows, []string{fmt.Sprintf("%d", i+1), name, codeText, fmt.Sprintf("%v", entry[1])})
 		}
 		cmd.PrintTable([]string{"#", "Level", "Code", "Count"}, rows)
 	}
