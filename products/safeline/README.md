@@ -48,7 +48,25 @@ safeline stats overview --duration h
 
 # 查看 30 天统计
 safeline stats overview --duration d
+
+# 攻击类型与风险等级分布
+safeline stats overview --duration h --dimension attack_type,risk_level
+
+# 按小时的请求量曲线
+safeline stats overview --duration h --timeline request
+
+# 一次取全部维度
+safeline stats overview --duration d --dimension host,src_ip,attack_type,risk_level --timeline deny
 ```
+
+| 参数 | 取值 | 说明 |
+|------|------|------|
+| `--duration` | `h` / `d` | 24 小时 / 30 天窗口 |
+| `--dimension` | `host`、`src_ip`、`attack_type`、`risk_level` | 可重复或逗号分隔，默认 `host,src_ip` |
+| `--timeline` | `request`、`attack`、`deny` | 按小时返回所选指标的序列 |
+
+攻击类型码值：0 SQL Injection、1 XSS、5 Backdoor、6 Deserialization、7 Code Execution、8 Code Injection、11 File Inclusion 等。
+风险等级码值：1 Low、2 Medium、3 High。
 
 ---
 
