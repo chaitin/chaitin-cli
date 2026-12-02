@@ -106,6 +106,47 @@ func TestDoRequestReturnsJSONRPCError(t *testing.T) {
 	}
 }
 
+func TestDoRequestIncludesHTTPErrorBody(t *testing.T) {
+	oldServerURL := serverURL
+	oldAPIToken := apiToken
+	oldDryRun := dryRun
+	t.Cleanup(func() {
+		serverURL = oldServerURL
+		apiToken = oldAPIToken
+		dryRun = oldDryRun
+	})
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":"timestamp out of range"}`))
+	}))
+	defer server.Close()
+
+	serverURL = server.URL
+	apiToken = ""
+	dryRun = false
+
+	cmd := &cobra.Command{Use: "test"}
+	cmd.SetContext(context.Background())
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	var errOut bytes.Buffer
+	cmd.SetErr(&errOut)
+
+	err := doRequest(cmd, "IpBlockService.CreateBlackIp", map[string]interface{}{}, false)
+	if err == nil {
+		t.Fatal("doRequest() error = nil, want HTTP status error")
+	}
+	for _, want := range []string{"request failed with status 500", "timestamp out of range"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("error %q missing %q", err.Error(), want)
+		}
+	}
+	if errOut.Len() != 0 {
+		t.Fatalf("doRequest() wrote stderr for HTTP status error:\n%s", errOut.String())
+	}
+}
+
 func TestMaskSecret(t *testing.T) {
 	if got := maskSecret("12345678"); got != "****" {
 		t.Fatalf("maskSecret short = %q, want ****", got)

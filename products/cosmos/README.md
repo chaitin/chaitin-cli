@@ -189,11 +189,25 @@ chaitin-cli --dry-run cosmos intelligence create-ip-ioc \
   --threat_tags '[{"types":1,"tag":"Scanner","validity":1}]'
 ```
 
-预览创建封禁 IP：
+预览创建封禁 IP。`expire_at` 为**秒级** Unix 时间戳：`0` 表示永久封禁；`type_add_black_forever` 必须传 `0`，`type_add_black_expire` 必须传大于 `0` 的秒级时间戳（如 `1781501714`）。CLI 会在发送请求前校验，永久封禁传非零值或误传毫秒时间戳（13 位）会直接报错，不会静默改写已审批的参数：
 
 ```bash
+# 永久封禁
 chaitin-cli --dry-run cosmos ip-block create-black-ip \
-  --configs '[{"ips":["192.0.2.10"],"dev_ids":["DEVICE_ID"],"expire_at":253402271999000,"type":"black","remark":"manual block"}]' \
+  --configs '[{"ips":["192.0.2.10"],"dev_ids":["DEVICE_ID"],"expire_at":0,"type":"type_add_black_forever","remark":"manual block"}]' \
+  --raw
+
+# 限时封禁（秒级时间戳）
+chaitin-cli --dry-run cosmos ip-block create-black-ip \
+  --configs '[{"ips":["192.0.2.10"],"dev_ids":["DEVICE_ID"],"expire_at":1781501714,"type":"type_add_black_expire","remark":"limited block"}]' \
+  --raw
+```
+
+写入白名单（`expire_at` 同样为秒级时间戳，`0` 表示永久有效）：
+
+```bash
+chaitin-cli --dry-run cosmos ip-block create-white-ip \
+  --configs '[{"ips":["192.0.2.10"],"dev_ids":["DEVICE_ID"],"expire_at":0,"type":"type_add_white_list","remark":"trusted"}]' \
   --raw
 ```
 

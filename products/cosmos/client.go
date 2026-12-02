@@ -122,7 +122,10 @@ func doRequestWithParamStyle(cmd *cobra.Command, method string, params map[strin
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		fmt.Fprintf(cmd.ErrOrStderr(), "Error: %d - %s\n", resp.StatusCode, string(respBody))
+		// 保留服务端响应体，避免调用方只能看到状态码而无法定位具体原因。
+		if body := strings.TrimSpace(string(respBody)); body != "" {
+			return fmt.Errorf("request failed with status %d: %s", resp.StatusCode, body)
+		}
 		return fmt.Errorf("request failed with status %d", resp.StatusCode)
 	}
 

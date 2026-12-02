@@ -510,11 +510,32 @@ func TestDisposalJSONStructure(t *testing.T) {
 		assertOptional(t, createBlack, "alarm_id")
 		assertOptional(t, createBlack, "created_at")
 
+		// 永久封禁示例必须使用秒级时间戳 0，避免误导模型传毫秒时间戳。
+		createBlackComment := createBlack.Args["configs"].Comment
+		for _, want := range []string{"秒级", "0 表示永久", `"expire_at":0`} {
+			if !strings.Contains(createBlackComment, want) {
+				t.Errorf("CreateBlackIp configs comment missing %q: %s", want, createBlackComment)
+			}
+		}
+		if strings.Contains(createBlackComment, "253402271999000") {
+			t.Errorf("CreateBlackIp configs comment still uses millisecond example: %s", createBlackComment)
+		}
+
 		deleteBlack := byName["IpBlockService.DeleteBlackIp"]
 		assertQueryType(t, deleteBlack, "black_list", "JSON")
 
 		createWhite := byName["IpBlockService.CreateWhiteIp"]
 		assertQueryType(t, createWhite, "configs", "JSON")
+
+		createWhiteComment := createWhite.Args["configs"].Comment
+		for _, want := range []string{"秒级", "0 表示永久", `"expire_at":1781501714`} {
+			if !strings.Contains(createWhiteComment, want) {
+				t.Errorf("CreateWhiteIp configs comment missing %q: %s", want, createWhiteComment)
+			}
+		}
+		if strings.Contains(createWhiteComment, "1781501714000") {
+			t.Errorf("CreateWhiteIp configs comment still uses millisecond example: %s", createWhiteComment)
+		}
 	})
 
 	t.Run("NoticeStrategy", func(t *testing.T) {
