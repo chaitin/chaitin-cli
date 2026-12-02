@@ -1,6 +1,7 @@
 package cosmos
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -221,6 +222,151 @@ func TestValidateAlarmListRequiresCreatedOrUpdatedAt(t *testing.T) {
 			t.Fatalf("validateRequestParams(%#v) error = %v", params, err)
 		}
 	}
+}
+
+func TestValidateCreateBlackIPExpireAt(t *testing.T) {
+	valid := []string{
+		`[{"type":"type_add_black_forever","expire_at":0}]`,
+		`[{"type":"type_add_black_forever"}]`,
+		`[{"type":"type_add_black_expire","expire_at":1781501714}]`,
+		`[{"type":"type_add_block_pool","expire_at":0}]`,
+	}
+	for _, raw := range valid {
+		if err := validateRequestParams(createBlackIPRPCMethod, configsParams(t, raw)); err != nil {
+			t.Fatalf("validateRequestParams(%s) error = %v", raw, err)
+		}
+	}
+
+	invalid := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{
+			name: "permanent with millisecond timestamp",
+			raw:  `[{"type":"type_add_black_forever","expire_at":253402271999000}]`,
+			want: "requires expire_at=0",
+		},
+		{
+			name: "permanent with second timestamp",
+			raw:  `[{"type":"type_add_black_forever","expire_at":253402271999}]`,
+			want: "requires expire_at=0",
+		},
+		{
+			name: "limited time without expire_at",
+			raw:  `[{"type":"type_add_black_expire"}]`,
+			want: "requires a positive expire_at",
+		},
+		{
+			name: "limited time with millisecond timestamp",
+			raw:  `[{"type":"type_add_black_expire","expire_at":1781501714000}]`,
+			want: "exceeds the maximum Unix seconds timestamp",
+		},
+		{
+			name: "negative expire_at",
+			raw:  `[{"type":"type_add_block_pool","expire_at":-1}]`,
+			want: "expire_at must be 0 (permanent) or a positive Unix seconds timestamp",
+		},
+		{
+			name: "fractional expire_at",
+			raw:  `[{"type":"type_add_black_forever","expire_at":1.5}]`,
+			want: "must be an integer Unix seconds timestamp",
+		},
+		{
+			name: "string expire_at",
+			raw:  `[{"type":"type_add_black_forever","expire_at":"0"}]`,
+			want: "must be a JSON number",
+		},
+		{
+			name: "invalid type",
+			raw:  `[{"type":"black","expire_at":0}]`,
+			want: `type "black" is invalid`,
+		},
+		{
+			name: "missing type",
+			raw:  `[{"expire_at":0}]`,
+			want: "type is required",
+		},
+		{
+			name: "empty configs",
+			raw:  `[]`,
+			want: "at least one config",
+		},
+		{
+			name: "invalid json",
+			raw:  `[{`,
+			want: "must be a JSON array of objects",
+		},
+	}
+	for _, tt := range invalid {
+		t.Run(tt.name, func(t *testing.T) {
+			err := validateRequestParams(createBlackIPRPCMethod, configsParams(t, tt.raw))
+			if err == nil {
+				t.Fatalf("validateRequestParams(%s) error = nil, want %q", tt.raw, tt.want)
+			}
+			if !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("error %q missing %q", err.Error(), tt.want)
+			}
+		})
+	}
+}
+
+func TestValidateCreateWhiteIPExpireAt(t *testing.T) {
+	valid := []string{
+		`[{"type":"type_add_white_list","expire_at":0}]`,
+		`[{"type":"type_add_white_list"}]`,
+		`[{"type":"type_add_white_list","expire_at":1781501714}]`,
+	}
+	for _, raw := range valid {
+		if err := validateRequestParams(createWhiteIPRPCMethod, configsParams(t, raw)); err != nil {
+			t.Fatalf("validateRequestParams(%s) error = %v", raw, err)
+		}
+	}
+
+	invalid := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{
+			name: "millisecond timestamp",
+			raw:  `[{"type":"type_add_white_list","expire_at":1781501714000}]`,
+			want: "exceeds the maximum Unix seconds timestamp",
+		},
+		{
+			name: "negative expire_at",
+			raw:  `[{"type":"type_add_white_list","expire_at":-1}]`,
+			want: "expire_at must be 0 (permanent) or a positive Unix seconds timestamp",
+		},
+		{
+			name: "invalid type",
+			raw:  `[{"type":"white","expire_at":0}]`,
+			want: `type "white" is invalid`,
+		},
+	}
+	for _, tt := range invalid {
+		t.Run(tt.name, func(t *testing.T) {
+			err := validateRequestParams(createWhiteIPRPCMethod, configsParams(t, tt.raw))
+			if err == nil {
+				t.Fatalf("validateRequestParams(%s) error = nil, want %q", tt.raw, tt.want)
+			}
+			if !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("error %q missing %q", err.Error(), tt.want)
+			}
+		})
+	}
+}
+
+// configsParams 模拟 buildRequestBody 对 --configs 的处理：
+// 合法 JSON 内嵌为 []interface{}，非法 JSON 保留原始字符串。
+func configsParams(t *testing.T, raw string) map[string]interface{} {
+	t.Helper()
+
+	var configs interface{}
+	if err := json.Unmarshal([]byte(raw), &configs); err != nil {
+		configs = raw
+	}
+	return map[string]interface{}{"configs": configs}
 }
 
 func TestBuildRequestBodyKeepsExplicitEmptyStringForWriteFields(t *testing.T) {

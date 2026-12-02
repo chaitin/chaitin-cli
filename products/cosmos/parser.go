@@ -3,6 +3,7 @@ package cosmos
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"unicode"
@@ -14,6 +15,20 @@ const (
 	timeQueryType      = "TimeQuery"
 	alarmListRPCMethod = "AlarmService.GetAlarmList"
 	paramStyleArray    = "array"
+)
+
+const (
+	createBlackIPRPCMethod = "IpBlockService.CreateBlackIp"
+	createWhiteIPRPCMethod = "IpBlockService.CreateWhiteIp"
+
+	typeAddBlackForever = "type_add_black_forever"
+	typeAddBlackExpire  = "type_add_black_expire"
+	typeAddBlockPool    = "type_add_block_pool"
+	typeAddWhiteList    = "type_add_white_list"
+
+	// maxUnixSeconds 是 Unix 秒级时间戳的合理上限（9999-12-31T23:59:59Z）。
+	// 超过该值通常说明误传了毫秒时间戳，写库会触发 timestamp out of range。
+	maxUnixSeconds int64 = 253402300799
 )
 
 // APIOperation 对应 JSON 中的一个 API 方法定义。
@@ -364,10 +379,19 @@ func parseJSONValue(value string) (interface{}, bool) {
 }
 
 func validateRequestParams(method string, params map[string]interface{}) error {
-	if method != alarmListRPCMethod {
+	switch method {
+	case alarmListRPCMethod:
+		return validateAlarmListParams(params)
+	case createBlackIPRPCMethod:
+		return validateCreateBlackIPParams(params)
+	case createWhiteIPRPCMethod:
+		return validateCreateWhiteIPParams(params)
+	default:
 		return nil
 	}
+}
 
+func validateAlarmListParams(params map[string]interface{}) error {
 	if isTruthy(params["exclude_time_filter"]) || isNonZero(params["workflow_id"]) {
 		return nil
 	}
@@ -376,6 +400,153 @@ func validateRequestParams(method string, params map[string]interface{}) error {
 	}
 
 	return fmt.Errorf("cosmos alarm get-alarm-list requires --created_at or --updated_at; use a millisecond range, for example --created_at 0-1781501714000 or --created_at '[{\"oper\":\"eq_in\",\"target\":\"0-1781501714000\"}]'")
+}
+
+// validateCreateBlackIPParams 在发送请求前校验封禁参数的业务语义：
+// expire_at 是秒级 Unix 时间戳，0 表示永久；永久封禁必须传 0，限时封禁必须大于 0。
+// 校验失败时直接报错，避免把毫秒时间戳或错误类型静默写入数据库。
+func validateCreateBlackIPParams(params map[string]interface{}) error {
+	configs, err := parseJSONConfigs(params["configs"])
+	if err != nil {
+		return fmt.Errorf("cosmos ip-block create-black-ip: %w", err)
+	}
+	if len(configs) == 0 {
+		return fmt.Errorf("cosmos ip-block create-black-ip: --configs must contain at least one config")
+	}
+
+	for i, config := range configs {
+		prefix := fmt.Sprintf("cosmos ip-block create-black-ip: configs[%d]", i)
+
+		blockType, _ := config["type"].(string)
+		blockType = strings.TrimSpace(blockType)
+		switch blockType {
+		case typeAddBlackForever, typeAddBlackExpire, typeAddBlockPool:
+		case "":
+			return fmt.Errorf("%s: type is required; valid types: %s (permanent), %s (limited time), %s (block pool)", prefix, typeAddBlackForever, typeAddBlackExpire, typeAddBlockPool)
+		default:
+			return fmt.Errorf("%s: type %q is invalid; valid types: %s (permanent), %s (limited time), %s (block pool)", prefix, blockType, typeAddBlackForever, typeAddBlackExpire, typeAddBlockPool)
+		}
+
+		expireAt, err := configInt64(config, "expire_at")
+		if err != nil {
+			return fmt.Errorf("%s: %w", prefix, err)
+		}
+
+		if expireAt < 0 {
+			return fmt.Errorf("%s: expire_at must be 0 (permanent) or a positive Unix seconds timestamp; got %d", prefix, expireAt)
+		}
+		if blockType == typeAddBlackForever && expireAt != 0 {
+			return fmt.Errorf("%s: %s requires expire_at=0 (permanent); expire_at is a Unix seconds timestamp and 0 means permanent; got %d%s", prefix, typeAddBlackForever, expireAt, millisecondHint(expireAt))
+		}
+		if blockType == typeAddBlackExpire && expireAt < 1 {
+			return fmt.Errorf("%s: %s requires a positive expire_at Unix seconds timestamp; got %d (use 0 only with %s)", prefix, typeAddBlackExpire, expireAt, typeAddBlackForever)
+		}
+		if expireAt > maxUnixSeconds {
+			return fmt.Errorf("%s: expire_at %d exceeds the maximum Unix seconds timestamp %d (9999-12-31T23:59:59Z); if this is a millisecond timestamp, convert it to seconds (e.g. %d)", prefix, expireAt, maxUnixSeconds, expireAt/1000)
+		}
+	}
+
+	return nil
+}
+
+// validateCreateWhiteIPParams 校验白名单参数：type 必须是 type_add_white_list，
+// expire_at 是秒级 Unix 时间戳，0 表示永久。
+func validateCreateWhiteIPParams(params map[string]interface{}) error {
+	configs, err := parseJSONConfigs(params["configs"])
+	if err != nil {
+		return fmt.Errorf("cosmos ip-block create-white-ip: %w", err)
+	}
+	if len(configs) == 0 {
+		return fmt.Errorf("cosmos ip-block create-white-ip: --configs must contain at least one config")
+	}
+
+	for i, config := range configs {
+		prefix := fmt.Sprintf("cosmos ip-block create-white-ip: configs[%d]", i)
+
+		whiteType, _ := config["type"].(string)
+		whiteType = strings.TrimSpace(whiteType)
+		switch whiteType {
+		case typeAddWhiteList:
+		case "":
+			return fmt.Errorf("%s: type is required; valid type: %s (add to white list)", prefix, typeAddWhiteList)
+		default:
+			return fmt.Errorf("%s: type %q is invalid; valid type: %s (add to white list)", prefix, whiteType, typeAddWhiteList)
+		}
+
+		expireAt, err := configInt64(config, "expire_at")
+		if err != nil {
+			return fmt.Errorf("%s: %w", prefix, err)
+		}
+		if expireAt < 0 {
+			return fmt.Errorf("%s: expire_at must be 0 (permanent) or a positive Unix seconds timestamp; got %d", prefix, expireAt)
+		}
+		if expireAt > maxUnixSeconds {
+			return fmt.Errorf("%s: expire_at %d exceeds the maximum Unix seconds timestamp %d (9999-12-31T23:59:59Z); if this is a millisecond timestamp, convert it to seconds (e.g. %d)", prefix, expireAt, maxUnixSeconds, expireAt/1000)
+		}
+	}
+
+	return nil
+}
+
+func millisecondHint(expireAt int64) string {
+	if expireAt > maxUnixSeconds {
+		return " (value looks like a millisecond timestamp; use 0 for permanent)"
+	}
+	return ""
+}
+
+// parseJSONConfigs 将 --configs 的 JSON 值解析为对象数组。
+// buildRequestBody 对合法 JSON 会内嵌为 []interface{}，非法 JSON 则保留原始字符串。
+func parseJSONConfigs(value interface{}) ([]map[string]interface{}, error) {
+	switch v := value.(type) {
+	case nil:
+		return nil, fmt.Errorf("--configs is required")
+	case string:
+		trimmed := strings.TrimSpace(v)
+		if trimmed == "" {
+			return nil, fmt.Errorf("--configs is required")
+		}
+		var configs []map[string]interface{}
+		if err := json.Unmarshal([]byte(trimmed), &configs); err != nil {
+			return nil, fmt.Errorf("--configs must be a JSON array of objects: %w", err)
+		}
+		return configs, nil
+	case []interface{}:
+		configs := make([]map[string]interface{}, 0, len(v))
+		for i, item := range v {
+			config, ok := item.(map[string]interface{})
+			if !ok {
+				return nil, fmt.Errorf("--configs[%d] must be a JSON object", i)
+			}
+			configs = append(configs, config)
+		}
+		return configs, nil
+	default:
+		return nil, fmt.Errorf("--configs must be a JSON array of objects")
+	}
+}
+
+// configInt64 读取 JSON 对象中的整数字段。expire_at 必须是 JSON number，
+// 与万象服务端 int64 字段的类型约定保持一致；字段缺省时按 0（永久）处理。
+func configInt64(config map[string]interface{}, key string) (int64, error) {
+	raw, ok := config[key]
+	if !ok || raw == nil {
+		return 0, nil
+	}
+
+	switch v := raw.(type) {
+	case float64:
+		if math.Trunc(v) != v {
+			return 0, fmt.Errorf("%s must be an integer Unix seconds timestamp; got %v", key, v)
+		}
+		return int64(v), nil
+	case int:
+		return int64(v), nil
+	case int64:
+		return v, nil
+	default:
+		return 0, fmt.Errorf("%s must be a JSON number (Unix seconds timestamp); got %#v", key, raw)
+	}
 }
 
 func hasValue(value interface{}) bool {

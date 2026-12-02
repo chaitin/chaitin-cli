@@ -96,7 +96,7 @@
       "configs": {
         "type": "string",
         "optional": false,
-        "comment": "封禁配置（JSON 数组，type: type_add_black_forever永久黑名单 type_add_black_expire限时黑名单 type_add_block_pool封禁池；如: [{\"ips\":[\"1.2.3.4\"],\"dev_ids\":[\"dev-id\"],\"expire_at\":253402271999000,\"type\":\"type_add_black_forever\",\"remark\":\"\"}]）",
+        "comment": "封禁配置（JSON 数组，type: type_add_black_forever永久黑名单 type_add_black_expire限时黑名单 type_add_block_pool封禁池；expire_at 为秒级 Unix 时间戳，0 表示永久；永久黑名单必须传 0，限时黑名单必须大于 0；如: [{\"ips\":[\"1.2.3.4\"],\"dev_ids\":[\"dev-id\"],\"expire_at\":0,\"type\":\"type_add_black_forever\",\"remark\":\"\"}]）",
         "queryType": "JSON"
       },
       "alarm_id": {
@@ -221,7 +221,7 @@
       "configs": {
         "type": "string",
         "optional": false,
-        "comment": "白名单配置（JSON 数组，type: type_add_white_list加入白名单；如: [{\"ips\":[\"1.2.3.4\"],\"dev_ids\":[\"dev-id\"],\"expire_at\":1781501714000,\"type\":\"type_add_white_list\",\"remark\":\"\"}]）",
+        "comment": "白名单配置（JSON 数组，type: type_add_white_list加入白名单；expire_at 为秒级 Unix 时间戳，0 表示永久；如: [{\"ips\":[\"1.2.3.4\"],\"dev_ids\":[\"dev-id\"],\"expire_at\":1781501714,\"type\":\"type_add_white_list\",\"remark\":\"\"}]）",
         "queryType": "JSON"
       }
     },
