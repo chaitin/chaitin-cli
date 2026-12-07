@@ -2,8 +2,11 @@ package safelinece
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -179,34 +182,65 @@ func (p *Parser) executeCommand(cmd *cobra.Command, method, path string, basePat
 
 	// 收集参数
 	query := url.Values{}
-	var body map[string]interface{}
+	var body any
 	pathParams := make(map[string]string)
 
 	for _, param := range params {
 		flagName := paramFlagName(param.Name)
-		val, err := cmd.Flags().GetString(flagName)
-		if err != nil {
-			continue
-		}
 
 		switch param.In {
 		case "path":
+			val, err := pathFlagValue(cmd, flagName, param.Type)
+			if err != nil {
+				return err
+			}
+			if val == "" {
+				return fmt.Errorf("--%s is required", flagName)
+			}
 			pathParams[param.Name] = val
 		case "query":
-			if val != "" {
+			val, ok, err := queryFlagValue(cmd, flagName, param.Type)
+			if err != nil {
+				return err
+			}
+			if ok {
 				query.Set(param.Name, val)
 			}
-		case "body", "formData":
-			if body == nil {
-				body = make(map[string]interface{})
+		case "body":
+			val, err := cmd.Flags().GetString(flagName)
+			if err != nil {
+				return fmt.Errorf("read --%s: %w", flagName, err)
 			}
-			body[param.Name] = val
+			if strings.TrimSpace(val) == "" {
+				if param.Required {
+					return fmt.Errorf("--%s is required", flagName)
+				}
+				continue
+			}
+			next, err := decodeBodyParam(flagName, param, val)
+			if err != nil {
+				return err
+			}
+			body, err = assignBodyParam(body, param, next)
+			if err != nil {
+				return err
+			}
+		case "formData":
+			val, err := cmd.Flags().GetString(flagName)
+			if err != nil || val == "" {
+				continue
+			}
+			next, err := assignBodyParam(body, param, val)
+			if err != nil {
+				return err
+			}
+			body = next
 		}
 	}
 
-	// 替换路径参数
+	// 替换路径参数。社区版同时使用 {id} 和 :id。
 	for name, val := range pathParams {
-		apiPath = strings.ReplaceAll(apiPath, "{"+name+"}", val)
+		apiPath = replacePathParam(apiPath, name, val)
 	}
 
 	// 添加分页参数
@@ -227,16 +261,20 @@ func (p *Parser) executeCommand(cmd *cobra.Command, method, path string, basePat
 	switch method {
 	case "GET":
 		err = client.Get(ctx, apiPath, query, &result)
+		err = fallbackAuditLog(ctx, client, apiPath, query, &result, err)
 	case "POST":
 		err = client.Post(ctx, apiPath, body, &result)
 	case "PUT":
 		err = client.Put(ctx, apiPath, body, &result)
 	case "DELETE":
-		err = client.Delete(ctx, apiPath, &result)
+		err = client.Do(ctx, "DELETE", apiPath, body, &result)
 	}
 
 	if err != nil {
 		return err
+	}
+	if dryRun {
+		return nil
 	}
 
 	// 运行时获取 renderer（确保使用正确的输出格式）
@@ -255,7 +293,7 @@ func operationName(method, path string) string {
 		return "get"
 	case strings.HasSuffix(path, "/system/authorize") && method == "DELETE":
 		return "delete"
-	case strings.HasSuffix(path, "/cert") && method == "POST":
+	case method == "POST" && strings.HasSuffix(path, "/cert") && !strings.HasSuffix(path, "/open/cert"):
 		return "upload"
 	}
 
@@ -346,6 +384,9 @@ func (p *Parser) addFlag(cmd *cobra.Command, param Parameter) {
 	if desc == "" {
 		desc = param.Description
 	}
+	if param.In == "body" && param.Schema != nil && (desc == "" || desc == "request params") {
+		desc = "JSON 请求体，字段位于顶层，不会再包进参数名"
+	}
 
 	switch param.Type {
 	case "integer":
@@ -359,4 +400,124 @@ func (p *Parser) addFlag(cmd *cobra.Command, param Parameter) {
 	if param.Required {
 		cmd.MarkFlagRequired(flagName)
 	}
+}
+
+func pathFlagValue(cmd *cobra.Command, flagName, typ string) (string, error) {
+	switch typ {
+	case "integer":
+		n, err := cmd.Flags().GetInt(flagName)
+		if err != nil {
+			return "", fmt.Errorf("read --%s: %w", flagName, err)
+		}
+		if n <= 0 {
+			return "", nil
+		}
+		return strconv.Itoa(n), nil
+	case "boolean":
+		on, err := cmd.Flags().GetBool(flagName)
+		if err != nil {
+			return "", fmt.Errorf("read --%s: %w", flagName, err)
+		}
+		if !on {
+			return "", nil
+		}
+		return "true", nil
+	default:
+		val, err := cmd.Flags().GetString(flagName)
+		if err != nil {
+			return "", fmt.Errorf("read --%s: %w", flagName, err)
+		}
+		return val, nil
+	}
+}
+
+func decodeBodyParam(flagName string, param Parameter, val string) (any, error) {
+	if param.Schema == nil {
+		return val, nil
+	}
+	var parsed any
+	if err := json.Unmarshal([]byte(val), &parsed); err != nil {
+		return nil, fmt.Errorf("invalid JSON for --%s: %w", flagName, err)
+	}
+	return parsed, nil
+}
+
+func assignBodyParam(body any, param Parameter, value any) (any, error) {
+	if param.In == "body" && param.Schema != nil {
+		if body != nil {
+			return nil, fmt.Errorf("multiple body parameters are not supported")
+		}
+		return value, nil
+	}
+	fields, ok := body.(map[string]interface{})
+	if body == nil {
+		fields = map[string]interface{}{}
+		ok = true
+	}
+	if !ok {
+		return nil, fmt.Errorf("multiple body parameters are not supported")
+	}
+	fields[param.Name] = value
+	return fields, nil
+}
+
+func queryFlagValue(cmd *cobra.Command, flagName, typ string) (string, bool, error) {
+	flag := cmd.Flags().Lookup(flagName)
+	if flag == nil || !flag.Changed {
+		return "", false, nil
+	}
+	switch typ {
+	case "integer":
+		n, err := cmd.Flags().GetInt(flagName)
+		if err != nil {
+			return "", false, fmt.Errorf("read --%s: %w", flagName, err)
+		}
+		return strconv.Itoa(n), true, nil
+	case "boolean":
+		on, err := cmd.Flags().GetBool(flagName)
+		if err != nil {
+			return "", false, fmt.Errorf("read --%s: %w", flagName, err)
+		}
+		return strconv.FormatBool(on), true, nil
+	default:
+		val, err := cmd.Flags().GetString(flagName)
+		if err != nil {
+			return "", false, fmt.Errorf("read --%s: %w", flagName, err)
+		}
+		if val == "" {
+			return "", false, nil
+		}
+		return val, true, nil
+	}
+}
+
+func replacePathParam(path, name, val string) string {
+	path = strings.ReplaceAll(path, "{"+name+"}", val)
+	token := ":" + name
+	var b strings.Builder
+	for i := 0; i < len(path); {
+		if strings.HasPrefix(path[i:], token) {
+			end := i + len(token)
+			if end == len(path) || path[end] == '/' {
+				b.WriteString(val)
+				i = end
+				continue
+			}
+		}
+		b.WriteByte(path[i])
+		i++
+	}
+	return b.String()
+}
+
+func fallbackAuditLog(ctx context.Context, client *Client, apiPath string, query url.Values, result any, err error) error {
+	if err == nil || !strings.HasSuffix(apiPath, "/open/audit_log") {
+		return err
+	}
+	cliErr, ok := err.(*CLIError)
+	if !ok || cliErr.StatusCode != http.StatusNotFound {
+		return err
+	}
+	legacy := strings.TrimSuffix(apiPath, "/open/audit_log") + "/business/audit_log"
+	return client.Get(ctx, legacy, query, result)
 }

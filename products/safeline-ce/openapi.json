@@ -8,7 +8,7 @@
     },
     "basePath": "/api",
     "paths": {
-        "/business/audit_log": {
+        "/open/audit_log": {
             "get": {
                 "produces": [
                     "application/json"
@@ -1292,6 +1292,141 @@
                     }
                 },
                 "x-cli-summary": "删除授权"
+            }
+        },
+        "/open/cert": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "ssl"
+                ],
+                "summary": "list cert",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.JSONBody"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/api.GetCertListRes"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                },
+                "x-cli-summary": "获取证书列表"
+            },
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "ssl"
+                ],
+                "summary": "upsert cert",
+                "parameters": [
+                    {
+                        "description": "request params",
+                        "name": "requests",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/cert.CertDetail"
+                        },
+                        "x-cli-description": "证书 JSON（type：2 手工上传，3 ACME），作为请求体发送"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.JSONBody"
+                        }
+                    }
+                },
+                "x-cli-summary": "创建或更新证书"
+            }
+        },
+        "/open/cert/{id}": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "ssl"
+                ],
+                "summary": "get cert detail",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "cert id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "x-cli-description": "证书 ID"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.JSONBody"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/cert.CertDetail"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                },
+                "x-cli-summary": "获取证书详情"
+            },
+            "delete": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "ssl"
+                ],
+                "summary": "delete cert",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "cert id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "x-cli-description": "证书 ID"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.JSONBody"
+                        }
+                    }
+                },
+                "x-cli-summary": "删除证书"
             }
         },
         "/stat/advance/access": {
@@ -7211,6 +7346,7 @@
         "tags": {
             "site": "防护站点管理",
             "cert": "授权与证书管理",
+            "ssl": "证书库",
             "log": "日志查询",
             "stat": "数据统计",
             "skynet": "加强规则管理",

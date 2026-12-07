@@ -13,6 +13,7 @@ import (
 	"github.com/chaitin/chaitin-cli/egressproxy"
 	"net/url"
 	"os"
+	"sort"
 	"strings"
 	"time"
 )
@@ -22,6 +23,7 @@ type Client struct {
 	config     *Config
 	httpClient *http.Client
 	baseURL    string
+	errOut     io.Writer
 }
 
 // NewClient 创建新的 HTTP 客户端
@@ -37,6 +39,7 @@ func NewClient(cfg *Config) *Client {
 			}),
 		},
 		baseURL: strings.TrimSuffix(cfg.URL, "/"),
+		errOut:  os.Stderr,
 	}
 }
 
@@ -44,13 +47,19 @@ func NewClient(cfg *Config) *Client {
 func (c *Client) Do(ctx context.Context, method, path string, body, result interface{}) error {
 	reqURL := c.buildURL(path)
 
+	var payload []byte
 	var reqBody io.Reader
 	if body != nil {
 		data, err := json.Marshal(body)
 		if err != nil {
 			return fmt.Errorf("failed to marshal request body: %w", err)
 		}
+		payload = data
 		reqBody = bytes.NewReader(data)
+	}
+
+	if dryRun {
+		return c.writeDryRun(method, reqURL, payload)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, method, reqURL, reqBody)
@@ -94,6 +103,10 @@ func (c *Client) Delete(ctx context.Context, path string, result interface{}) er
 
 // UploadFile 上传文件
 func (c *Client) UploadFile(ctx context.Context, path string, files map[string]string, result interface{}) error {
+	if dryRun {
+		return c.writeUploadDryRun(c.buildURL(path), files)
+	}
+
 	var buf bytes.Buffer
 	writer := multipart.NewWriter(&buf)
 
@@ -180,4 +193,39 @@ func (c *Client) handleError(statusCode int, body []byte) error {
 	}
 
 	return NewAPIError(statusCode, fmt.Sprintf("API request failed (status %d)", statusCode))
+}
+
+func (c *Client) writeDryRun(method, reqURL string, payload []byte) error {
+	out := c.errOut
+	if out == nil {
+		out = os.Stderr
+	}
+	fmt.Fprintf(out, "URL: %s %s\n", method, reqURL)
+	if len(payload) == 0 {
+		return nil
+	}
+	var pretty bytes.Buffer
+	if err := json.Indent(&pretty, payload, "", "  "); err != nil {
+		fmt.Fprintf(out, "Body:\n%s\n", payload)
+		return nil
+	}
+	fmt.Fprintf(out, "Body:\n%s\n", pretty.String())
+	return nil
+}
+
+func (c *Client) writeUploadDryRun(reqURL string, files map[string]string) error {
+	out := c.errOut
+	if out == nil {
+		out = os.Stderr
+	}
+	fmt.Fprintf(out, "URL: POST %s\n", reqURL)
+	names := make([]string, 0, len(files))
+	for name := range files {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		fmt.Fprintf(out, "%s: %s\n", name, files[name])
+	}
+	return nil
 }
