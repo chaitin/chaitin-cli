@@ -138,7 +138,7 @@ chaitin-cli -c ./configs/staging.yaml safeline stats overview
 | Flag | Description |
 |------|-------------|
 | `-c, --config` | Explicit config file path. Without this flag, CLI tries recognized `./config.yaml` first, then `~/.chaitin-cli/config.yaml`. |
-| `--dry-run` | Print the API request without executing when the product honors it. Applied by the root command to `xray`, `cloudwalker`, and `veinmind`. `safeline` registers its own `--dry-run` and forwards it to subcommands. `safeline-ce` inherits the root flag, but the current codebase stores the value without using it; `tanswer` ignores it. |
+| `--dry-run` | Print the API request without executing when the product honors it. Applied by the root command to `xray`, `cloudwalker`, `veinmind`, and `safeline-ce`. `safeline` registers its own `--dry-run` and forwards it to subcommands. `safeline-ce` prints the method, URL, and body to stderr and does not send the request; the API token is omitted. `tanswer` ignores it. |
 
 ### Discovering Commands
 
@@ -900,6 +900,17 @@ chaitin-cli safeline-ce module update        # Update global semantics mode
 chaitin-cli safeline-ce cert info            # Get system info
 chaitin-cli safeline-ce cert get             # Get license info
 chaitin-cli safeline-ce cert update          # Update management certificate
+```
+
+`cert` is system and license management. Site certificates use `ssl`. `ssl upload` reads PEM files and sends `type: 2`; do not pass `--password`. Omit `--id` to create a certificate, and pass `--id` only to update an existing one. ACME certificates use `ssl create --requests` with `type: 3`. `--requests` and other schema body flags are the JSON body itself, not a nested string field. Bind a certificate to a site with `site create` / `site update` and `cert_id`.
+
+```bash
+chaitin-cli safeline-ce ssl list
+chaitin-cli safeline-ce ssl get --id 1
+chaitin-cli safeline-ce ssl delete --id 1
+chaitin-cli safeline-ce ssl upload --crt ./site.crt --key ./site.key
+chaitin-cli safeline-ce ssl upload --id 1 --crt ./site.crt --key ./site.key
+chaitin-cli --dry-run safeline-ce ssl upload --crt ./site.crt --key ./site.key
 ```
 
 ---

@@ -1,10 +1,12 @@
 package safelinece
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/chaitin/chaitin-cli/config"
 	"github.com/spf13/cobra"
@@ -48,6 +50,9 @@ func NewCommand() *cobra.Command {
 
   # 5. 查看统计概览
   chaitin-cli safeline-ce stat overview
+
+  # 6. 导入手工证书
+  chaitin-cli safeline-ce ssl upload --crt ./site.crt --key ./site.key
 
 文档: https://github.com/chaitin/safeline-ce`,
 		PersistentPreRun: func(cmd *cobra.Command, args []string) {
@@ -119,6 +124,7 @@ func loadDynamicCommands(cmd *cobra.Command) error {
 
 	// 注册 override 命令（特殊操作）
 	registerOverrides(cmd)
+	registerSSLUpload(cmd)
 
 	return nil
 }
@@ -142,7 +148,11 @@ func getClient(cmd *cobra.Command) *Client {
 		APIKey: apiKey,
 	}
 
-	return NewClient(cfg)
+	client := NewClient(cfg)
+	if cmd != nil {
+		client.errOut = cmd.ErrOrStderr()
+	}
+	return client
 }
 
 // registerOverrides 注册需要特殊处理的命令
@@ -252,4 +262,88 @@ func Execute(cmd *cobra.Command) error {
 	}
 	os.Exit(1)
 	return err
+}
+
+func registerSSLUpload(cmd *cobra.Command) {
+	var sslCmd *cobra.Command
+	for _, c := range cmd.Commands() {
+		if c.Name() == "ssl" {
+			sslCmd = c
+			break
+		}
+	}
+	if sslCmd == nil {
+		sslCmd = &cobra.Command{
+			Use:   "ssl",
+			Short: "证书库",
+		}
+		cmd.AddCommand(sslCmd)
+	}
+
+	upload := &cobra.Command{
+		Use:   "upload",
+		Short: "导入手工证书",
+		RunE:  runSSLUpload,
+	}
+	upload.Flags().String("crt", "", "证书文件路径")
+	upload.Flags().String("key", "", "私钥文件路径")
+	upload.Flags().Int("id", 0, "更新已有证书时的证书 ID")
+	_ = upload.MarkFlagRequired("crt")
+	_ = upload.MarkFlagRequired("key")
+	sslCmd.AddCommand(upload)
+}
+
+func runSSLUpload(cmd *cobra.Command, args []string) error {
+	crtPath, _ := cmd.Flags().GetString("crt")
+	keyPath, _ := cmd.Flags().GetString("key")
+	id, _ := cmd.Flags().GetInt("id")
+	if strings.TrimSpace(crtPath) == "" || strings.TrimSpace(keyPath) == "" {
+		return fmt.Errorf("--crt and --key are required")
+	}
+
+	url, _ := cmd.Flags().GetString("url")
+	base := strings.TrimRight(url, "/")
+	if dryRun {
+		fmt.Fprintf(cmd.ErrOrStderr(), "URL: POST %s/api/open/cert\n", base)
+		fmt.Fprintf(cmd.ErrOrStderr(), "crt: %s\nkey: %s\n", crtPath, keyPath)
+		if id > 0 {
+			fmt.Fprintf(cmd.ErrOrStderr(), "id: %d\n", id)
+		}
+		return nil
+	}
+	if _, err := os.Stat(crtPath); err != nil {
+		return fmt.Errorf("open certificate %s: %w", crtPath, err)
+	}
+	if _, err := os.Stat(keyPath); err != nil {
+		return fmt.Errorf("open private key %s: %w", keyPath, err)
+	}
+
+	crt, err := os.ReadFile(crtPath)
+	if err != nil {
+		return fmt.Errorf("read certificate %s: %w", crtPath, err)
+	}
+	key, err := os.ReadFile(keyPath)
+	if err != nil {
+		return fmt.Errorf("read private key %s: %w", keyPath, err)
+	}
+	body := map[string]any{
+		"type": 2,
+		"manual": map[string]string{
+			"crt": string(crt),
+			"key": string(key),
+		},
+	}
+	if id > 0 {
+		body["id"] = id
+	}
+
+	ctx := cmd.Context()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	var result any
+	if err := getClient(cmd).Post(ctx, "/api/open/cert", body, &result); err != nil {
+		return err
+	}
+	return getRenderer(cmd).Render(result)
 }
